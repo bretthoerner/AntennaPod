@@ -41,7 +41,6 @@ Keep the description minimal, using 2-8 sentences.
 Do not add subsections, test plans, or other unnecessary details to the description.
 When responding to PR review feedback, avoid leaving a reply on each individual review comment. Instead, leave a single summary comment on the PR summarizing all changes made.
 Only leave a reply on an individual review comment if you have a specific concern or question about that particular piece of feedback.
-Never create commits directly on the `develop` or `master` branch. Always checkout a new branch for that.
 
 # Issue Conventions
 When creating an issue, always follow one of the issue templates in `.github/ISSUE_TEMPLATE/`.
