@@ -18,12 +18,11 @@ object NotificationUtils {
         )
     }
 
-    fun createDownloadNotification(context: Context, title: String): Notification {
-        return NotificationCompat.Builder(context, CHANNEL_ID_DOWNLOADING)
+    fun createDownloadNotification(context: Context, title: String): Notification =
+        NotificationCompat.Builder(context, CHANNEL_ID_DOWNLOADING)
             .setSmallIcon(R.drawable.ic_watch_download)
             .setContentTitle(title)
             .setOngoing(true)
             .setSilent(true)
             .build()
-    }
 }

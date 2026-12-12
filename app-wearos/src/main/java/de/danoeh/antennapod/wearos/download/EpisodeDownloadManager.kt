@@ -33,30 +33,22 @@ object EpisodeDownloadManager {
 
     private val databaseChanged = MutableStateFlow(0)
 
-    fun getDownloads(context: Context): Flow<List<Download>> {
-        return combine(
-            databaseChanged,
-            WorkManager.getInstance(context).getWorkInfosByTagFlow(WORK_TAG)
-        ) { _, infos ->
-            val active = activeWork(infos)
-            PodDBAdapter.getInstance().getDownloads().map { item ->
-                val progress = active[item.media?.downloadUrl]?.progress?.getFloat(WORK_DATA_PROGRESS, 0f)
-                Download(item, if (isDownloaded(item)) null else progress ?: 0f)
-            }
-        }.flowOn(Dispatchers.IO)
-    }
+    fun getDownloads(context: Context): Flow<List<Download>> = combine(
+        databaseChanged,
+        WorkManager.getInstance(context).getWorkInfosByTagFlow(WORK_TAG)
+    ) { _, infos ->
+        val active = activeWork(infos)
+        PodDBAdapter.getInstance().getDownloads().map { item ->
+            val progress = active[item.media?.downloadUrl]?.progress?.getFloat(WORK_DATA_PROGRESS, 0f)
+            Download(item, if (isDownloaded(item)) null else progress ?: 0f)
+        }
+    }.flowOn(Dispatchers.IO)
 
-    fun mediaFile(context: Context, itemId: Long): File {
-        return File(mediaDir(context), itemId.toString())
-    }
+    fun mediaFile(context: Context, itemId: Long): File = File(mediaDir(context), itemId.toString())
 
-    fun tempFile(context: Context, itemId: Long, workId: UUID): File {
-        return File(mediaDir(context), "$itemId-$workId.part")
-    }
+    fun tempFile(context: Context, itemId: Long, workId: UUID): File = File(mediaDir(context), "$itemId-$workId.part")
 
-    private fun mediaDir(context: Context): File {
-        return File(context.filesDir, "media")
-    }
+    private fun mediaDir(context: Context): File = File(context.filesDir, "media")
 
     fun downloadNow(context: Context, item: FeedItem) {
         val downloadUrl = item.media?.downloadUrl ?: return
@@ -138,17 +130,13 @@ object EpisodeDownloadManager {
         databaseChanged.update { it + 1 }
     }
 
-    private fun isDownloaded(item: FeedItem): Boolean {
-        return (item.media?.downloadDate ?: 0) > 0
-    }
+    private fun isDownloaded(item: FeedItem): Boolean = (item.media?.downloadDate ?: 0) > 0
 
-    private fun activeWork(infos: List<WorkInfo>): Map<String, WorkInfo> {
-        return infos
-            .filter { !it.state.isFinished }
-            .mapNotNull { info ->
-                val downloadUrl = info.tags.firstOrNull { it.startsWith(WORK_TAG_EPISODE_URL) }
-                    ?.removePrefix(WORK_TAG_EPISODE_URL)
-                downloadUrl?.let { it to info }
-            }.toMap()
-    }
+    private fun activeWork(infos: List<WorkInfo>): Map<String, WorkInfo> = infos
+        .filter { !it.state.isFinished }
+        .mapNotNull { info ->
+            val downloadUrl = info.tags.firstOrNull { it.startsWith(WORK_TAG_EPISODE_URL) }
+                ?.removePrefix(WORK_TAG_EPISODE_URL)
+            downloadUrl?.let { it to info }
+        }.toMap()
 }
