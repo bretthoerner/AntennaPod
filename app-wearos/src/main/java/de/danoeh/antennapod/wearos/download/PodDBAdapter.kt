@@ -115,9 +115,7 @@ class PodDBAdapter private constructor() {
         }
 
         @Synchronized
-        fun getInstance(): PodDBAdapter {
-            return instance ?: PodDBAdapter().also { instance = it }
-        }
+        fun getInstance(): PodDBAdapter = instance ?: PodDBAdapter().also { instance = it }
 
         @VisibleForTesting(otherwise = VisibleForTesting.NONE)
         @Synchronized
