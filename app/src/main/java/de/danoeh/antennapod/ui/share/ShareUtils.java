@@ -6,6 +6,7 @@ import android.net.Uri;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.core.app.ShareCompat;
 import androidx.core.content.FileProvider;
 
@@ -106,12 +107,27 @@ public class ShareUtils {
     }
 
     public static void shareAudioClipFile(Context context, File clipFile) {
+        shareAudioClipFile(context, clipFile, null);
+    }
+
+    public static void shareAudioClipFile(Context context, File clipFile, @Nullable String title) {
+        shareClipFile(context, clipFile, "audio/mp4", title);
+    }
+
+    public static void shareVideoClipFile(Context context, File clipFile, @Nullable String title) {
+        shareClipFile(context, clipFile, "video/mp4", title);
+    }
+
+    private static void shareClipFile(Context context, File clipFile, String mimeType, @Nullable String title) {
         Uri fileUri = FileProvider.getUriForFile(context, context.getString(R.string.provider_authority), clipFile);
 
-        new ShareCompat.IntentBuilder(context)
-                .setType("audio/*")
+        ShareCompat.IntentBuilder builder = new ShareCompat.IntentBuilder(context)
+                .setType(mimeType)
                 .addStream(fileUri)
-                .setChooserTitle(R.string.share_file_label)
-                .startChooser();
+                .setChooserTitle(R.string.share_file_label);
+        if (title != null && !title.isEmpty()) {
+            builder.setSubject(title);
+        }
+        builder.startChooser();
     }
 }

@@ -147,15 +147,12 @@
         android:valueFrom="0"
         android:valueTo="100" />
 
-    <com.google.android.material.progressindicator.LinearProgressIndicator
+    <com.google.android.material.slider.Slider
         android:id="@+id/previewProgress"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="4dp"
-        android:visibility="invisible"
-        android:indeterminate="false"
-        app:trackStopIndicatorSize="0dp"
-        app:trackCornerRadius="2dp" />
+        android:valueFrom="0"
+        android:valueTo="1000" />
 
     <TextView
         android:id="@+id/txtvPreviewProgress"
@@ -163,7 +160,6 @@
         android:layout_height="wrap_content"
         android:layout_marginBottom="8dp"
         android:gravity="center"
-        android:visibility="invisible"
         style="@style/TextAppearance.Material3.BodySmall" />
 
     <com.google.android.material.button.MaterialButton
@@ -171,10 +167,36 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center_horizontal"
-        android:layout_marginBottom="16dp"
+        android:layout_marginBottom="12dp"
         android:text="@string/audio_clip_preview"
         style="@style/Widget.Material3.Button.OutlinedButton.Icon"
         app:icon="@drawable/ic_play_24dp" />
+
+    <com.google.android.material.button.MaterialButtonToggleGroup
+        android:id="@+id/toggleExportFormat"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginBottom="16dp"
+        app:checkedButton="@id/btnFormatVideo"
+        app:selectionRequired="true"
+        app:singleSelection="true">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnFormatAudio"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/audio_clip_format_audio"
+            style="?attr/materialButtonOutlinedStyle" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnFormatVideo"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/audio_clip_format_video"
+            style="?attr/materialButtonOutlinedStyle" />
+
+    </com.google.android.material.button.MaterialButtonToggleGroup>
 
     <ProgressBar
         android:id="@+id/progressBar"

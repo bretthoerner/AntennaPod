@@ -20,6 +20,7 @@ import androidx.media3.session.MediaController;
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.RequestBuilder;
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
+import com.google.android.material.slider.Slider;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -56,11 +57,15 @@ public class AudioClipDialog extends BottomSheetDialogFragment {
     private Handler previewHandler = new Handler(Looper.getMainLooper());
     private Runnable previewRunnable;
     private boolean isPreviewPlaying = false;
+    private boolean isScrubbingPreview = false;
     private boolean isExporting = false;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private int totalDurationSec = 0;
     private int currentWindowStartSec = 0;
     private int currentWindowEndSec = 0;
+    private long previewPositionMs = 0;
+    private long currentClipStartMs = 0;
+    private long currentClipEndMs = 0;
 
     public AudioClipDialog() {
         // Empty constructor required for DialogFragment
@@ -142,7 +147,39 @@ public class AudioClipDialog extends BottomSheetDialogFragment {
         viewBinding.rangeSlider.setLabelFormatter(value ->
                 Converter.getDurationStringLong((int) (value * 1000)));
 
+        viewBinding.previewProgress.setLabelFormatter(value ->
+                Converter.getDurationStringLong((int) (currentClipStartMs + value)));
+
+        previewPositionMs = startSec * 1000L;
         updateSliderAndWindow(currentWindowStartSec, currentWindowEndSec, startSec, endSec);
+
+        viewBinding.previewProgress.addOnSliderTouchListener(new Slider.OnSliderTouchListener() {
+            @Override
+            public void onStartTrackingTouch(@NonNull Slider slider) {
+                isScrubbingPreview = true;
+            }
+
+            @Override
+            public void onStopTrackingTouch(@NonNull Slider slider) {
+                isScrubbingPreview = false;
+                previewPositionMs = currentClipStartMs + (long) slider.getValue();
+                if (mediaPlayer != null && isPreviewPlaying) {
+                    try {
+                        mediaPlayer.seekTo((int) previewPositionMs);
+                    } catch (Exception e) {
+                        Log.e(TAG, "Error seeking preview player", e);
+                    }
+                }
+                updatePreviewProgress(previewPositionMs, currentClipStartMs, currentClipEndMs);
+            }
+        });
+
+        viewBinding.previewProgress.addOnChangeListener((slider, value, fromUser) -> {
+            if (fromUser) {
+                previewPositionMs = currentClipStartMs + (long) value;
+                updatePreviewProgressText(previewPositionMs, currentClipStartMs, currentClipEndMs);
+            }
+        });
 
         viewBinding.btnWindowPrev.setOnClickListener(v -> {
             if (isPreviewPlaying) {
@@ -252,12 +289,16 @@ public class AudioClipDialog extends BottomSheetDialogFragment {
         if (viewBinding == null) {
             return;
         }
+        currentClipStartMs = startMs;
+        currentClipEndMs = endMs;
+        previewPositionMs = Math.max(startMs, Math.min(endMs, previewPositionMs));
         viewBinding.txtvStartTime.setText(getString(R.string.audio_clip_start_time,
                 Converter.getDurationStringLong((int) startMs)));
         viewBinding.txtvEndTime.setText(getString(R.string.audio_clip_end_time,
                 Converter.getDurationStringLong((int) endMs)));
         viewBinding.txtvDuration.setText(getString(R.string.audio_clip_duration,
                 Converter.getDurationStringLong((int) (endMs - startMs))));
+        updatePreviewProgress(previewPositionMs, startMs, endMs);
         updateTweakButtonStates();
     }
 
@@ -287,29 +328,37 @@ public class AudioClipDialog extends BottomSheetDialogFragment {
         }
         try {
             stopPreview();
+            if (previewPositionMs < startMs || previewPositionMs >= endMs) {
+                previewPositionMs = startMs;
+            }
+            final long playFromMs = previewPositionMs;
             PlaybackController.bindToMedia3Service(getContext(), MediaController::pause);
             mediaPlayer = new MediaPlayer();
             mediaPlayer.setDataSource(filePath);
             mediaPlayer.prepare();
-            mediaPlayer.seekTo((int) startMs);
+            mediaPlayer.seekTo((int) playFromMs);
             mediaPlayer.start();
             isPreviewPlaying = true;
             viewBinding.btnPreview.setIconResource(R.drawable.ic_pause);
-            viewBinding.previewProgress.setVisibility(View.VISIBLE);
-            viewBinding.txtvPreviewProgress.setVisibility(View.VISIBLE);
-            updatePreviewProgress((int) startMs, startMs, endMs);
+            updatePreviewProgress(playFromMs, startMs, endMs);
 
             previewRunnable = new Runnable() {
                 @Override
                 public void run() {
                     if (mediaPlayer != null && isPreviewPlaying) {
                         try {
-                            if (mediaPlayer.getCurrentPosition() >= endMs || !mediaPlayer.isPlaying()) {
-                                stopPreview();
-                            } else {
-                                updatePreviewProgress(mediaPlayer.getCurrentPosition(), startMs, endMs);
-                                previewHandler.postDelayed(this, 100);
+                            if (!isScrubbingPreview) {
+                                int currentPos = mediaPlayer.getCurrentPosition();
+                                if (currentPos >= endMs || !mediaPlayer.isPlaying()) {
+                                    previewPositionMs = startMs;
+                                    stopPreview();
+                                    return;
+                                } else {
+                                    previewPositionMs = currentPos;
+                                    updatePreviewProgress(currentPos, startMs, endMs);
+                                }
                             }
+                            previewHandler.postDelayed(this, 100);
                         } catch (Exception e) {
                             Log.e(TAG, "Error checking preview position", e);
                             stopPreview();
@@ -324,15 +373,30 @@ public class AudioClipDialog extends BottomSheetDialogFragment {
         }
     }
 
-    private void updatePreviewProgress(int currentMs, long startMs, long endMs) {
+    private void updatePreviewProgress(long currentMs, long startMs, long endMs) {
         if (viewBinding == null) {
             return;
         }
-        int elapsedMs = Math.max(0, (int) (currentMs - startMs));
+        long totalMs = Math.max(1L, endMs - startMs);
+        long elapsedMs = Math.max(0L, Math.min(totalMs, currentMs - startMs));
+        if (!isScrubbingPreview) {
+            float maxVal = Math.max(1f, (float) totalMs);
+            float clampedVal = Math.min(maxVal, (float) elapsedMs);
+            viewBinding.previewProgress.setValueFrom(0f);
+            viewBinding.previewProgress.setValueTo(Math.max(viewBinding.previewProgress.getValueTo(), maxVal));
+            viewBinding.previewProgress.setValue(clampedVal);
+            viewBinding.previewProgress.setValueTo(maxVal);
+        }
+        updatePreviewProgressText(currentMs, startMs, endMs);
+    }
+
+    private void updatePreviewProgressText(long currentMs, long startMs, long endMs) {
+        if (viewBinding == null) {
+            return;
+        }
         int totalMs = Math.max(1, (int) (endMs - startMs));
+        int elapsedMs = Math.max(0, Math.min(totalMs, (int) (currentMs - startMs)));
         int remainingMs = Math.max(0, totalMs - elapsedMs);
-        viewBinding.previewProgress.setMax(totalMs);
-        viewBinding.previewProgress.setProgress(Math.min(elapsedMs, totalMs));
         viewBinding.txtvPreviewProgress.setText(getString(R.string.audio_clip_preview_progress,
                 Converter.getDurationStringLong(elapsedMs),
                 Converter.getDurationStringLong(totalMs),
@@ -341,6 +405,7 @@ public class AudioClipDialog extends BottomSheetDialogFragment {
 
     private void stopPreview() {
         isPreviewPlaying = false;
+        isScrubbingPreview = false;
         if (previewRunnable != null) {
             previewHandler.removeCallbacks(previewRunnable);
             previewRunnable = null;
@@ -358,9 +423,7 @@ public class AudioClipDialog extends BottomSheetDialogFragment {
         }
         if (viewBinding != null) {
             viewBinding.btnPreview.setIconResource(R.drawable.ic_play_24dp);
-            viewBinding.previewProgress.setVisibility(View.INVISIBLE);
-            viewBinding.txtvPreviewProgress.setVisibility(View.INVISIBLE);
-            viewBinding.previewProgress.setProgress(0);
+            updatePreviewProgress(previewPositionMs, currentClipStartMs, currentClipEndMs);
         }
     }
 
@@ -378,11 +441,20 @@ public class AudioClipDialog extends BottomSheetDialogFragment {
         String feedImageUrlArg = args != null ? args.getString(ARGUMENT_FEED_IMAGE_URL) : null;
         FeedItem item = args != null ? (FeedItem) args.getSerializable(ARGUMENT_FEED_ITEM) : null;
         File cacheDir = getContext().getCacheDir();
-        File outputFile = new File(cacheDir, "clip_" + System.currentTimeMillis() + ".m4a");
+        boolean exportAsVideo = viewBinding.toggleExportFormat.getCheckedButtonId() == R.id.btnFormatVideo;
+        String initialTitle = item != null ? item.getTitle() : null;
+        String initialAlbum = (item != null && item.getFeed() != null) ? item.getFeed().getTitle() : feedTitleArg;
+        String clipFileName = MediaClipUtils.buildClipFileName(
+                initialAlbum, initialTitle, exportAsVideo ? "mp4" : "m4a");
+        File outputFile = new File(cacheDir, clipFileName);
 
         executor.execute(() -> {
-            boolean success = MediaClipUtils.cropAudioFile(inputPath, outputFile.getAbsolutePath(), startMs, endMs);
-            if (success && outputFile.exists() && item != null) {
+            String shareTitle = initialTitle;
+            String artist = feedAuthorArg;
+            String album = initialAlbum;
+            byte[] imageBytes = null;
+
+            if (item != null) {
                 FeedItem exportItem = item;
                 if (exportItem.getFeed() == null && exportItem.getId() > 0) {
                     FeedItem dbItem = DBReader.getFeedItem(exportItem.getId());
@@ -403,12 +475,26 @@ public class AudioClipDialog extends BottomSheetDialogFragment {
                 if (fallbackImageUrl == null && exportItem.getFeed() != null) {
                     fallbackImageUrl = exportItem.getFeed().getImageUrl();
                 }
-                byte[] imageBytes = loadEpisodeImage(appContext, exportItem, inputPath, fallbackImageUrl);
-                String title = exportItem.getTitle();
-                String artist = exportItem.getFeed() != null ? exportItem.getFeed().getAuthor() : feedAuthorArg;
-                String album = exportItem.getFeed() != null ? exportItem.getFeed().getTitle() : feedTitleArg;
-                MediaClipUtils.embedMetadata(outputFile, imageBytes, title, artist, album);
+                imageBytes = loadEpisodeImage(appContext, exportItem, inputPath, fallbackImageUrl);
+                shareTitle = exportItem.getTitle();
+                if (exportItem.getFeed() != null) {
+                    artist = exportItem.getFeed().getAuthor();
+                    album = exportItem.getFeed().getTitle();
+                }
             }
+
+            boolean success = exportAsVideo
+                    ? MediaClipUtils.createVideoClip(inputPath, outputFile.getAbsolutePath(),
+                            startMs, endMs, imageBytes, shareTitle, album)
+                    : MediaClipUtils.cropAudioFile(inputPath, outputFile.getAbsolutePath(), startMs, endMs);
+
+            if (success && outputFile.exists() && item != null) {
+                boolean embedded = MediaClipUtils.embedMetadata(outputFile, imageBytes, shareTitle, artist, album);
+                if (!embedded) {
+                    Log.w(TAG, "Failed to embed metadata into exported clip");
+                }
+            }
+            String finalShareTitle = shareTitle;
             if (getActivity() != null) {
                 getActivity().runOnUiThread(() -> {
                     if (!isAdded() || viewBinding == null) {
@@ -419,7 +505,11 @@ public class AudioClipDialog extends BottomSheetDialogFragment {
                         Context context = getContext();
                         dismiss();
                         if (context != null) {
-                            ShareUtils.shareAudioClipFile(context, outputFile);
+                            if (exportAsVideo) {
+                                ShareUtils.shareVideoClipFile(context, outputFile, finalShareTitle);
+                            } else {
+                                ShareUtils.shareAudioClipFile(context, outputFile, finalShareTitle);
+                            }
                         }
                     } else {
                         Toast.makeText(getContext(), R.string.audio_clip_error, Toast.LENGTH_SHORT).show();
@@ -486,6 +576,10 @@ public class AudioClipDialog extends BottomSheetDialogFragment {
         viewBinding.btnPreview.setEnabled(!exporting);
         viewBinding.btnCancel.setEnabled(!exporting);
         viewBinding.rangeSlider.setEnabled(!exporting);
+        viewBinding.previewProgress.setEnabled(!exporting);
+        viewBinding.toggleExportFormat.setEnabled(!exporting);
+        viewBinding.btnFormatAudio.setEnabled(!exporting);
+        viewBinding.btnFormatVideo.setEnabled(!exporting);
         viewBinding.btnWindowPrev.setEnabled(!exporting && currentWindowStartSec > 0);
         viewBinding.btnWindowNext.setEnabled(!exporting && currentWindowEndSec < totalDurationSec);
         updateTweakButtonStates();

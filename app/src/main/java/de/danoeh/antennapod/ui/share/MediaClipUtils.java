@@ -2,6 +2,13 @@ package de.danoeh.antennapod.ui.share;
 
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.media.Image;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
 import android.media.MediaExtractor;
@@ -9,6 +16,10 @@ import android.media.MediaFormat;
 import android.media.MediaMuxer;
 import android.net.Uri;
 import android.os.Build;
+import android.text.Layout;
+import android.text.StaticLayout;
+import android.text.TextPaint;
+import android.text.TextUtils;
 import android.util.Log;
 
 import androidx.annotation.Nullable;
@@ -24,6 +35,10 @@ public class MediaClipUtils {
     private static final String TAG = "MediaClipUtils";
     private static final int DEFAULT_BUFFER_SIZE = 1024 * 1024;
     private static final long TIMEOUT_US = 5000L;
+    private static final int VIDEO_WIDTH = 1080;
+    private static final int VIDEO_HEIGHT = 1080;
+    private static final int VIDEO_FPS = 1;
+    private static final int VIDEO_BIT_RATE = 500_000;
 
     private static final int ATOM_MOOV = 0x6D6F6F76;
     private static final int ATOM_MDAT = 0x6D646174;
@@ -44,6 +59,42 @@ public class MediaClipUtils {
             return Uri.parse(path).getPath();
         }
         return path;
+    }
+
+    public static String buildClipFileName(@Nullable String album, @Nullable String title) {
+        return buildClipFileName(album, title, "m4a");
+    }
+
+    public static String buildClipFileName(@Nullable String album, @Nullable String title, String extension) {
+        String cleanAlbum = sanitizeFileNamePart(album);
+        String cleanTitle = sanitizeFileNamePart(title);
+        String baseName;
+        if (!cleanAlbum.isEmpty() && !cleanTitle.isEmpty()) {
+            baseName = cleanAlbum + " - " + cleanTitle;
+        } else if (!cleanTitle.isEmpty()) {
+            baseName = cleanTitle;
+        } else if (!cleanAlbum.isEmpty()) {
+            baseName = cleanAlbum;
+        } else {
+            return "clip_" + System.currentTimeMillis() + "." + extension;
+        }
+        if (baseName.length() > 100) {
+            baseName = baseName.substring(0, 100).trim();
+        }
+        return baseName + "." + extension;
+    }
+
+    private static String sanitizeFileNamePart(@Nullable String input) {
+        if (input == null) {
+            return "";
+        }
+        String sanitized = input.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]+", " ")
+                .replaceAll("\\s+", " ")
+                .trim();
+        while (sanitized.startsWith(".") || sanitized.endsWith(".")) {
+            sanitized = sanitized.replaceAll("^\\.+|\\.+$", "").trim();
+        }
+        return sanitized;
     }
 
     public static boolean cropAudioFile(String inputPath, String outputPath, long startMs, long endMs) {
@@ -435,6 +486,341 @@ public class MediaClipUtils {
                     muxer.release();
                 } catch (Throwable e) {
                     Log.d(TAG, "Error releasing muxer", e);
+                }
+            }
+        }
+    }
+
+    public static Bitmap renderStaticVideoFrame(@Nullable byte[] imageBytes,
+                                                @Nullable String title,
+                                                @Nullable String subtitle) {
+        Bitmap frame = Bitmap.createBitmap(VIDEO_WIDTH, VIDEO_HEIGHT, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(frame);
+        canvas.drawColor(Color.parseColor("#141414"));
+
+        float artSize = 620f;
+        float artLeft = (VIDEO_WIDTH - artSize) / 2f;
+        float artTop = 100f;
+        RectF artRect = new RectF(artLeft, artTop, artLeft + artSize, artTop + artSize);
+        float cornerRadius = 28f;
+
+        Bitmap artwork = null;
+        if (imageBytes != null && imageBytes.length > 0) {
+            artwork = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.length);
+        }
+
+        if (artwork != null) {
+            canvas.save();
+            Path clipPath = new Path();
+            clipPath.addRoundRect(artRect, cornerRadius, cornerRadius, Path.Direction.CW);
+            canvas.clipPath(clipPath);
+            float scale = Math.max(artSize / artwork.getWidth(), artSize / artwork.getHeight());
+            float drawW = artwork.getWidth() * scale;
+            float drawH = artwork.getHeight() * scale;
+            float drawLeft = artLeft + (artSize - drawW) / 2f;
+            float drawTop = artTop + (artSize - drawH) / 2f;
+            RectF drawRect = new RectF(drawLeft, drawTop, drawLeft + drawW, drawTop + drawH);
+            canvas.drawBitmap(artwork, null, drawRect, new Paint(Paint.FILTER_BITMAP_FLAG));
+            canvas.restore();
+            artwork.recycle();
+        } else {
+            Paint placeholderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            placeholderPaint.setColor(Color.parseColor("#2A2A2A"));
+            canvas.drawRoundRect(artRect, cornerRadius, cornerRadius, placeholderPaint);
+        }
+
+        float textWidth = VIDEO_WIDTH - 120f;
+        float currentY = artTop + artSize + 56f;
+
+        if (title != null && !title.trim().isEmpty()) {
+            TextPaint titlePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+            titlePaint.setColor(Color.WHITE);
+            titlePaint.setTextSize(42f);
+            titlePaint.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+
+            StaticLayout titleLayout = StaticLayout.Builder
+                    .obtain(title.trim(), 0, title.trim().length(), titlePaint, (int) textWidth)
+                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                    .setMaxLines(2)
+                    .setEllipsize(TextUtils.TruncateAt.END)
+                    .setLineSpacing(6f, 1f)
+                    .build();
+
+            canvas.save();
+            canvas.translate(60f, currentY);
+            titleLayout.draw(canvas);
+            canvas.restore();
+            currentY += titleLayout.getHeight() + 20f;
+        }
+
+        if (subtitle != null && !subtitle.trim().isEmpty()) {
+            TextPaint subtitlePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+            subtitlePaint.setColor(Color.parseColor("#B3FFFFFF"));
+            subtitlePaint.setTextSize(30f);
+
+            StaticLayout subtitleLayout = StaticLayout.Builder
+                    .obtain(subtitle.trim(), 0, subtitle.trim().length(), subtitlePaint, (int) textWidth)
+                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                    .setMaxLines(1)
+                    .setEllipsize(TextUtils.TruncateAt.END)
+                    .build();
+
+            canvas.save();
+            canvas.translate(60f, currentY);
+            subtitleLayout.draw(canvas);
+            canvas.restore();
+        }
+
+        return frame;
+    }
+
+    public static boolean createVideoClip(String inputAudioPath, String outputVideoPath,
+                                          long startMs, long endMs,
+                                          @Nullable byte[] imageBytes,
+                                          @Nullable String title,
+                                          @Nullable String subtitle) {
+        inputAudioPath = cleanFilePath(inputAudioPath);
+        outputVideoPath = cleanFilePath(outputVideoPath);
+        if (inputAudioPath == null || outputVideoPath == null || startMs < 0 || endMs <= startMs) {
+            Log.e(TAG, "Invalid parameters for creating video clip");
+            return false;
+        }
+
+        File outputFile = new File(outputVideoPath);
+        File tempAudioFile = new File(outputFile.getParentFile(), "tmp_audio_" + System.currentTimeMillis() + ".m4a");
+        if (!cropAudioFile(inputAudioPath, tempAudioFile.getAbsolutePath(), startMs, endMs)) {
+            return false;
+        }
+
+        MediaExtractor audioExtractor = null;
+        MediaCodec videoEncoder = null;
+        MediaMuxer muxer = null;
+        Bitmap frameBitmap = null;
+
+        try {
+            audioExtractor = new MediaExtractor();
+            audioExtractor.setDataSource(tempAudioFile.getAbsolutePath());
+            int audioTrackIdx = -1;
+            MediaFormat audioFormat = null;
+            for (int i = 0; i < audioExtractor.getTrackCount(); i++) {
+                MediaFormat trackFormat = audioExtractor.getTrackFormat(i);
+                String mime = trackFormat.getString(MediaFormat.KEY_MIME);
+                if (mime != null && mime.startsWith("audio/")) {
+                    audioTrackIdx = i;
+                    audioFormat = trackFormat;
+                    break;
+                }
+            }
+            if (audioTrackIdx < 0 || audioFormat == null) {
+                Log.e(TAG, "No audio track found in cropped clip");
+                return false;
+            }
+            audioExtractor.selectTrack(audioTrackIdx);
+
+            long durationUs = (endMs - startMs) * 1000L;
+            if (audioFormat.containsKey(MediaFormat.KEY_DURATION)) {
+                durationUs = Math.max(durationUs, audioFormat.getLong(MediaFormat.KEY_DURATION));
+            }
+            int frameCount = Math.max(1, (int) Math.ceil(durationUs / 1_000_000.0 * VIDEO_FPS));
+
+            frameBitmap = renderStaticVideoFrame(imageBytes, title, subtitle);
+            int[] argb = new int[VIDEO_WIDTH * VIDEO_HEIGHT];
+            frameBitmap.getPixels(argb, 0, VIDEO_WIDTH, 0, 0, VIDEO_WIDTH, VIDEO_HEIGHT);
+            byte[] planeY = new byte[VIDEO_WIDTH * VIDEO_HEIGHT];
+            byte[] planeU = new byte[(VIDEO_WIDTH / 2) * (VIDEO_HEIGHT / 2)];
+            byte[] planeV = new byte[(VIDEO_WIDTH / 2) * (VIDEO_HEIGHT / 2)];
+            argbToYuv420(argb, VIDEO_WIDTH, VIDEO_HEIGHT, planeY, planeU, planeV);
+            frameBitmap.recycle();
+            frameBitmap = null;
+
+            MediaFormat videoFormat = MediaFormat.createVideoFormat(
+                    MediaFormat.MIMETYPE_VIDEO_AVC, VIDEO_WIDTH, VIDEO_HEIGHT);
+            videoFormat.setInteger(MediaFormat.KEY_COLOR_FORMAT,
+                    MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
+            videoFormat.setInteger(MediaFormat.KEY_BIT_RATE, VIDEO_BIT_RATE);
+            videoFormat.setInteger(MediaFormat.KEY_FRAME_RATE, VIDEO_FPS);
+            videoFormat.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
+
+            videoEncoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
+            videoEncoder.configure(videoFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            videoEncoder.start();
+
+            if (outputFile.exists() && !outputFile.delete()) {
+                Log.w(TAG, "Could not delete existing video file: " + outputVideoPath);
+            }
+            muxer = new MediaMuxer(outputVideoPath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            int muxerVideoTrack = -1;
+            int muxerAudioTrack = -1;
+            boolean muxerStarted = false;
+
+            int submittedFrames = 0;
+            boolean encoderInputEos = false;
+            boolean encoderOutputEos = false;
+            MediaCodec.BufferInfo bufferInfo = new MediaCodec.BufferInfo();
+
+            while (!encoderOutputEos) {
+                if (!encoderInputEos) {
+                    int inputIndex = videoEncoder.dequeueInputBuffer(TIMEOUT_US);
+                    if (inputIndex >= 0) {
+                        if (submittedFrames < frameCount) {
+                            Image image = videoEncoder.getInputImage(inputIndex);
+                            if (image != null) {
+                                fillYuvImage(image, planeY, planeU, planeV, VIDEO_WIDTH, VIDEO_HEIGHT);
+                                image.close();
+                            }
+                            long ptsUs = submittedFrames * (1_000_000L / VIDEO_FPS);
+                            videoEncoder.queueInputBuffer(inputIndex, 0,
+                                    (VIDEO_WIDTH * VIDEO_HEIGHT * 3) / 2, ptsUs, 0);
+                            submittedFrames++;
+                        } else {
+                            videoEncoder.queueInputBuffer(inputIndex, 0, 0, 0,
+                                    MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                            encoderInputEos = true;
+                        }
+                    }
+                }
+
+                int outputIndex = videoEncoder.dequeueOutputBuffer(bufferInfo, TIMEOUT_US);
+                if (outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    if (!muxerStarted) {
+                        muxerVideoTrack = muxer.addTrack(videoEncoder.getOutputFormat());
+                        muxerAudioTrack = muxer.addTrack(audioFormat);
+                        muxer.start();
+                        muxerStarted = true;
+                    }
+                } else if (outputIndex >= 0) {
+                    ByteBuffer encodedData = videoEncoder.getOutputBuffer(outputIndex);
+                    if (muxerStarted && encodedData != null && bufferInfo.size > 0
+                            && (bufferInfo.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                        encodedData.position(bufferInfo.offset);
+                        encodedData.limit(bufferInfo.offset + bufferInfo.size);
+                        muxer.writeSampleData(muxerVideoTrack, encodedData, bufferInfo);
+                    }
+                    if ((bufferInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                        encoderOutputEos = true;
+                    }
+                    videoEncoder.releaseOutputBuffer(outputIndex, false);
+                }
+            }
+
+            if (!muxerStarted) {
+                return false;
+            }
+
+            int audioBufSize = DEFAULT_BUFFER_SIZE;
+            if (audioFormat.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                audioBufSize = Math.max(audioBufSize, audioFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE));
+            }
+            ByteBuffer audioBuf = ByteBuffer.allocateDirect(audioBufSize);
+            MediaCodec.BufferInfo audioInfo = new MediaCodec.BufferInfo();
+            while (true) {
+                audioInfo.offset = 0;
+                audioInfo.size = audioExtractor.readSampleData(audioBuf, 0);
+                if (audioInfo.size < 0) {
+                    break;
+                }
+                audioInfo.presentationTimeUs = audioExtractor.getSampleTime();
+                int flags = 0;
+                if ((audioExtractor.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+                    flags |= MediaCodec.BUFFER_FLAG_KEY_FRAME;
+                }
+                audioInfo.flags = flags;
+                muxer.writeSampleData(muxerAudioTrack, audioBuf, audioInfo);
+                audioExtractor.advance();
+            }
+
+            muxer.stop();
+            return true;
+        } catch (IOException | RuntimeException e) {
+            Log.e(TAG, "Failed to create video clip", e);
+            return false;
+        } finally {
+            if (frameBitmap != null) {
+                frameBitmap.recycle();
+            }
+            if (videoEncoder != null) {
+                try {
+                    videoEncoder.stop();
+                } catch (Throwable e) {
+                    Log.d(TAG, "Error stopping video encoder", e);
+                }
+                try {
+                    videoEncoder.release();
+                } catch (Throwable e) {
+                    Log.d(TAG, "Error releasing video encoder", e);
+                }
+            }
+            if (audioExtractor != null) {
+                try {
+                    audioExtractor.release();
+                } catch (Throwable e) {
+                    Log.d(TAG, "Error releasing audio extractor", e);
+                }
+            }
+            if (muxer != null) {
+                try {
+                    muxer.release();
+                } catch (Throwable e) {
+                    Log.d(TAG, "Error releasing muxer", e);
+                }
+            }
+            if (tempAudioFile.exists() && !tempAudioFile.delete()) {
+                Log.w(TAG, "Could not delete temp audio file: " + tempAudioFile.getAbsolutePath());
+            }
+        }
+    }
+
+    private static void argbToYuv420(int[] argb, int width, int height,
+                                     byte[] planeY, byte[] planeU, byte[] planeV) {
+        int uvIndex = 0;
+        for (int j = 0; j < height; j++) {
+            for (int i = 0; i < width; i++) {
+                int pixel = argb[j * width + i];
+                int r = (pixel >> 16) & 0xFF;
+                int g = (pixel >> 8) & 0xFF;
+                int b = pixel & 0xFF;
+
+                int y = ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16;
+                planeY[j * width + i] = (byte) Math.max(0, Math.min(255, y));
+
+                if ((j & 1) == 0 && (i & 1) == 0) {
+                    int u = ((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128;
+                    int v = ((112 * r - 94 * g - 18 * b + 128) >> 8) + 128;
+                    planeU[uvIndex] = (byte) Math.max(0, Math.min(255, u));
+                    planeV[uvIndex] = (byte) Math.max(0, Math.min(255, v));
+                    uvIndex++;
+                }
+            }
+        }
+    }
+
+    private static void fillYuvImage(Image image, byte[] planeY, byte[] planeU, byte[] planeV,
+                                     int width, int height) {
+        Image.Plane[] planes = image.getPlanes();
+        copplaneY(planes[0], planeY, width, height);
+        copplaneY(planes[1], planeU, width / 2, height / 2);
+        copplaneY(planes[2], planeV, width / 2, height / 2);
+    }
+
+    private static void copplaneY(Image.Plane plane, byte[] src, int width, int height) {
+        ByteBuffer buf = plane.getBuffer();
+        int rowStride = plane.getRowStride();
+        int pixelStride = plane.getPixelStride();
+        int pos = buf.position();
+
+        if (pixelStride == 1 && rowStride == width) {
+            buf.put(src, 0, width * height);
+            return;
+        }
+        for (int row = 0; row < height; row++) {
+            int rowStart = pos + row * rowStride;
+            int srcRowStart = row * width;
+            if (pixelStride == 1) {
+                buf.position(rowStart);
+                buf.put(src, srcRowStart, width);
+            } else {
+                for (int col = 0; col < width; col++) {
+                    buf.put(rowStart + col * pixelStride, src[srcRowStart + col]);
                 }
             }
         }
