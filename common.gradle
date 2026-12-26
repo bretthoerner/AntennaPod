@@ -1,9 +1,13 @@
 android {
-    compileSdk 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
     enableKotlin false
 
     defaultConfig {
-        minSdk 23
+        minSdk 24
         targetSdk 37
 
         vectorDrawables.useSupportLibrary true
@@ -102,7 +106,7 @@ tasks.withType(Test).configureEach {
 apply plugin: 'com.github.spotbugs'
 
 spotbugs {
-    toolVersion = '4.8.6'
+    toolVersion = '4.10.5'
     effort = 'max'
     reportLevel = 'medium'
     excludeFilter = rootProject.file('config/spotbugs/exclude.xml')
