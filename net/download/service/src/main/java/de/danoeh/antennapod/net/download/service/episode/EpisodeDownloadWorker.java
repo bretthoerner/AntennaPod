@@ -217,25 +217,32 @@ public class EpisodeDownloadWorker extends Worker {
         }
 
         Log.e(TAG, "Download failed");
-        DBWriter.addDownloadStatus(status);
         if (status.getReason() == DownloadError.ERROR_FORBIDDEN
                 || status.getReason() == DownloadError.ERROR_NOT_FOUND
                 || status.getReason() == DownloadError.ERROR_UNAUTHORIZED
                 || status.getReason() == DownloadError.ERROR_IO_BLOCKED) {
             // Fail fast, these are probably unrecoverable
+            DBWriter.addDownloadStatus(status);
             sendErrorNotification(request.getTitle());
             return Result.failure();
         }
         if (downloader.retryAfterSeconds >= 0) {
             int attempt = getInputData().getInt(WORK_DATA_RETRY_AFTER_ATTEMPT, 0);
             if (attempt < MAX_RETRY_AFTER_ATTEMPTS) {
-                scheduleRetryAfter(media, downloader.retryAfterSeconds, attempt + 1);
-                sendMessage(request.getTitle(), true);
+                int nextAttempt = attempt + 1;
+                String delayText = formatRetryDelay(downloader.retryAfterSeconds);
+                status.setFailed(status.getReason(), status.getReasonDetailed()
+                        + " (retrying in " + delayText + ", " + nextAttempt + "/" + MAX_RETRY_AFTER_ATTEMPTS + ")");
+                DBWriter.addDownloadStatus(status);
+                scheduleRetryAfter(media, downloader.retryAfterSeconds, nextAttempt);
+                sendMessage(request.getTitle(), true, delayText, nextAttempt);
                 return Result.success();
             }
+            DBWriter.addDownloadStatus(status);
             sendErrorNotification(request.getTitle());
             return Result.failure();
         }
+        DBWriter.addDownloadStatus(status);
         sendMessage(request.getTitle(), !isLastRunAttempt());
         return retry3times();
     }
@@ -277,14 +284,34 @@ public class EpisodeDownloadWorker extends Worker {
     }
 
     private void sendMessage(String episodeTitle, boolean retrying) {
+        sendMessage(episodeTitle, retrying, null, 0);
+    }
+
+    private void sendMessage(String episodeTitle, boolean retrying, String retryDelay, int retryAttempt) {
         if (episodeTitle.length() > 20) {
             episodeTitle = episodeTitle.substring(0, 19) + "…";
         }
-        EventBus.getDefault().post(new MessageEvent(
-                    getApplicationContext().getString(
-                            retrying ? R.string.download_error_retrying : R.string.download_error_not_retrying,
-                            episodeTitle), (ctx) -> new MainActivityStarter(ctx).withDownloadLogsOpen().start(),
+        String message = retryDelay != null
+                ? getApplicationContext().getString(R.string.download_error_retrying_in,
+                        episodeTitle, retryDelay, retryAttempt, MAX_RETRY_AFTER_ATTEMPTS)
+                : getApplicationContext().getString(
+                        retrying ? R.string.download_error_retrying : R.string.download_error_not_retrying,
+                        episodeTitle);
+        EventBus.getDefault().post(new MessageEvent(message,
+                (ctx) -> new MainActivityStarter(ctx).withDownloadLogsOpen().start(),
                 getApplicationContext().getString(R.string.download_error_details)));
+    }
+
+    private static String formatRetryDelay(long seconds) {
+        if (seconds < 60) {
+            return seconds + "s";
+        }
+        long minutes = seconds / 60;
+        long remainder = seconds % 60;
+        if (remainder == 0) {
+            return minutes + " min";
+        }
+        return minutes + "m " + remainder + "s";
     }
 
     private PendingIntent getDownloadLogsIntent(Context context) {
