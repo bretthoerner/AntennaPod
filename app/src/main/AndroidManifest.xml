@@ -285,6 +285,12 @@
                 android:resource="@xml/provider_paths"/>
         </provider>
 
+        <provider
+            android:authorities="@string/control_provider_authority"
+            android:name=".control.ControlContentProvider"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+
         <meta-data
             tools:ignore="Deprecated"
             android:name="com.google.android.actions"

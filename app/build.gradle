@@ -32,10 +32,12 @@ android {
         debug {
             applicationIdSuffix ".debug"
             resValue "string", "provider_authority", "computer.brett.pod.debug.provider"
+            resValue "string", "control_provider_authority", "computer.brett.pod.debug.control"
         }
         release {
             resValue "string", "app_name", "AntennaPod (Brett)"
             resValue "string", "provider_authority", "computer.brett.pod.provider"
+            resValue "string", "control_provider_authority", "computer.brett.pod.control"
             minifyEnabled false
             shrinkResources false
             signingConfig signingConfigs.debug
