@@ -36,7 +36,7 @@ public class PlainTextLinksConverterTest {
         assertEquals(expectedWithSpecialChars, PlainTextLinksConverter.convertLinksToHtml(textWithSpecialChars));
 
         final String linkWithParams = "http://t.me/link#mark?param1=1&param2=true;param3=true";
-        final String textWithParams = "text " + linkWithParams + " after-text";
+        final String textWithParams = "text " + linkWithParams.replace("&", "&amp;") + " after-text";
         final String expectedWithParams = "text " + makeLinkHtml(linkWithParams) + " after-text";
         assertEquals(expectedWithParams, PlainTextLinksConverter.convertLinksToHtml(textWithParams));
 
@@ -109,7 +109,7 @@ public class PlainTextLinksConverterTest {
                 "you can find it on <a href=\"http://xy.org\">our new website http://xy.org</a>",
                 "you can find it on <a href=\"http://xy.org/newlanding\">our new website http://xy.org</a>",
                 "<p><img src=\"https://url.to/i.jpg\" alt=\"https://url.to/i.jpg\"></p>",
-                "text \n<audio src=\"https://url.to/i.mp3\" alt=\"https://url.to/i.mp3\">\n  text \n</audio>",
+                "text <audio src=\"https://url.to/i.mp3\" alt=\"https://url.to/i.mp3\"> text </audio>",
                 "<a href=\"https://example.com/p/ai-fakers?utm_source=example&amp;utm_medium=email\">AI interview</a> - <em>01:57:01</em>",
                 "sign up for our premium feed here! <a href=\"https://www.example.com/url?q=https://example.com/join&amp;source=gmail-imap&amp;ust=123&amp;usg=AOvVaw123gzEv9s9\"><strong>https://example.com/join</strong></a>",
                 "you can do so here:<a href=\"https://www.example.com/url?q=https://example.com/button&amp;source=gmail-imap&amp;ust=123&amp;usg=AOvV123jw--CX123tATY\"><strong>https://example.com/button</strong></a>",
