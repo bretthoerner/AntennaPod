@@ -18,6 +18,7 @@ public abstract class Downloader implements Callable<Downloader> {
     private volatile boolean finished;
     public volatile boolean cancelled;
     public String permanentRedirectUrl = null;
+    public long retryAfterSeconds = -1;
 
     @NonNull
     final DownloadRequest request;

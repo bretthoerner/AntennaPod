@@ -295,7 +295,35 @@ public class HttpDownloader extends Downloader {
             error = DownloadError.ERROR_HTTP_DATA_ERROR;
             details = String.valueOf(response.code());
         }
+        if (response.code() >= 500 || response.code() == 429) {
+            retryAfterSeconds = parseRetryAfterSeconds(response.header("Retry-After"));
+        }
         onFail(error, details);
+    }
+
+    static long parseRetryAfterSeconds(String headerValue) {
+        if (headerValue == null) {
+            return -1;
+        }
+        String trimmed = headerValue.trim();
+        if (trimmed.isEmpty()) {
+            return -1;
+        }
+        try {
+            long seconds = Long.parseLong(trimmed);
+            return seconds >= 0 ? Math.max(1L, Math.min(seconds, 3600L)) : -1;
+        } catch (NumberFormatException e) {
+            return parseRetryAfterDateSeconds(trimmed);
+        }
+    }
+
+    private static long parseRetryAfterDateSeconds(String trimmed) {
+        Date retryDate = DateUtils.parse(trimmed);
+        if (retryDate != null) {
+            long diffSeconds = (retryDate.getTime() - System.currentTimeMillis()) / 1000L;
+            return Math.max(1L, Math.min(diffSeconds, 3600L));
+        }
+        return -1;
     }
 
     private static boolean isOutOfSpace(IOException e) {

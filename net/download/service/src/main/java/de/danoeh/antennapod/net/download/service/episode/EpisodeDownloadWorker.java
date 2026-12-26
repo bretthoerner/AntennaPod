@@ -12,8 +12,13 @@ import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
+import androidx.work.Constraints;
 import androidx.work.Data;
+import androidx.work.ExistingWorkPolicy;
 import androidx.work.ForegroundInfo;
+import androidx.work.NetworkType;
+import androidx.work.OneTimeWorkRequest;
+import androidx.work.WorkManager;
 import androidx.work.Worker;
 import androidx.work.WorkerParameters;
 import com.google.common.util.concurrent.Futures;
@@ -25,6 +30,7 @@ import de.danoeh.antennapod.net.download.serviceinterface.AutoDownloadManager;
 import de.danoeh.antennapod.net.download.serviceinterface.DownloadRequestCreator;
 import de.danoeh.antennapod.storage.database.DBReader;
 import de.danoeh.antennapod.storage.database.DBWriter;
+import de.danoeh.antennapod.storage.preferences.UserPreferences;
 import de.danoeh.antennapod.event.MessageEvent;
 import de.danoeh.antennapod.model.download.DownloadError;
 import de.danoeh.antennapod.model.download.DownloadResult;
@@ -42,9 +48,12 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 
 public class EpisodeDownloadWorker extends Worker {
     private static final String TAG = "EpisodeDownloadWorker";
+    private static final String WORK_DATA_RETRY_AFTER_ATTEMPT = "retry_after_attempt";
+    private static final int MAX_RETRY_AFTER_ATTEMPTS = 12;
     private static final Map<String, Integer> notificationProgress = new HashMap<>();
 
     private Downloader downloader = null;
@@ -203,7 +212,7 @@ public class EpisodeDownloadWorker extends Worker {
                 && Integer.parseInt(status.getReasonDetailed()) == 416) {
             Log.d(TAG, "Requested invalid range, restarting download from the beginning");
             FileUtils.deleteQuietly(new File(downloader.getDownloadRequest().getDestination()));
-            sendMessage(request.getTitle(), false);
+            sendMessage(request.getTitle(), !isLastRunAttempt());
             return retry3times();
         }
 
@@ -217,8 +226,41 @@ public class EpisodeDownloadWorker extends Worker {
             sendErrorNotification(request.getTitle());
             return Result.failure();
         }
-        sendMessage(request.getTitle(), false);
+        if (downloader.retryAfterSeconds >= 0) {
+            int attempt = getInputData().getInt(WORK_DATA_RETRY_AFTER_ATTEMPT, 0);
+            if (attempt < MAX_RETRY_AFTER_ATTEMPTS) {
+                scheduleRetryAfter(media, downloader.retryAfterSeconds, attempt + 1);
+                sendMessage(request.getTitle(), true);
+                return Result.success();
+            }
+            sendErrorNotification(request.getTitle());
+            return Result.failure();
+        }
+        sendMessage(request.getTitle(), !isLastRunAttempt());
         return retry3times();
+    }
+
+    private void scheduleRetryAfter(FeedMedia media, long delaySeconds, int nextAttempt) {
+        Log.d(TAG, "Scheduling Retry-After attempt " + nextAttempt + " in " + delaySeconds
+                + "s for " + media.getDownloadUrl());
+        Constraints constraints = new Constraints.Builder()
+                .setRequiredNetworkType(UserPreferences.isAllowMobileEpisodeDownload()
+                        ? NetworkType.CONNECTED : NetworkType.UNMETERED)
+                .build();
+        OneTimeWorkRequest.Builder workRequest = new OneTimeWorkRequest.Builder(EpisodeDownloadWorker.class)
+                .setInitialDelay(delaySeconds, TimeUnit.SECONDS)
+                .setConstraints(constraints)
+                .addTag(DownloadServiceInterface.WORK_TAG)
+                .addTag(DownloadServiceInterface.WORK_TAG_EPISODE_URL + media.getDownloadUrl())
+                .setInputData(new Data.Builder()
+                        .putLong(DownloadServiceInterface.WORK_DATA_MEDIA_ID, media.getId())
+                        .putInt(WORK_DATA_RETRY_AFTER_ATTEMPT, nextAttempt)
+                        .build());
+        if (getTags().contains(DownloadServiceInterface.WORK_DATA_WAS_QUEUED)) {
+            workRequest.addTag(DownloadServiceInterface.WORK_DATA_WAS_QUEUED);
+        }
+        WorkManager.getInstance(getApplicationContext())
+                .enqueueUniqueWork(media.getDownloadUrl(), ExistingWorkPolicy.APPEND_OR_REPLACE, workRequest.build());
     }
 
     private Result retry3times() {
@@ -234,8 +276,7 @@ public class EpisodeDownloadWorker extends Worker {
         return getRunAttemptCount() >= 2;
     }
 
-    private void sendMessage(String episodeTitle, boolean isImmediateFail) {
-        boolean retrying = !isLastRunAttempt() && !isImmediateFail;
+    private void sendMessage(String episodeTitle, boolean retrying) {
         if (episodeTitle.length() > 20) {
             episodeTitle = episodeTitle.substring(0, 19) + "…";
         }
@@ -260,7 +301,7 @@ public class EpisodeDownloadWorker extends Worker {
 
     private void sendErrorNotification(String title) {
         if (EventBus.getDefault().hasSubscriberForEvent(MessageEvent.class)) {
-            sendMessage(title, false);
+            sendMessage(title, !isLastRunAttempt());
             return;
         }
 
