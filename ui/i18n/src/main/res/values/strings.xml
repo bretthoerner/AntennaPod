@@ -325,7 +325,6 @@
     <string name="download_log_details_file_url_title">File URL</string>
     <string name="download_log_open_feed">Open</string>
     <string name="download_error_retrying">Download of \"%1$s\" failed. Will be retried later.</string>
-    <string name="download_error_retrying_in">Retrying \"%1$s\" in %2$s (%3$d/%4$d).</string>
     <string name="download_error_not_retrying">Download of \"%1$s\" failed.</string>
     <string name="download_error_tap_for_details">Tap to view details.</string>
     <string name="download_error_device_not_found">Storage Device not found</string>
